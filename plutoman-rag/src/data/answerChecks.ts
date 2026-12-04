@@ -284,3 +284,33 @@ export function repairFromTables(question: string, answer: string, tables: Check
   }
   return add.length > 0 ? `${answer.trim()}\n\n${add.join("\n\n")}` : answer;
 }
+
+const CONCLUSION_PARTS = ["Test Results", "Technical Clearance", "Declaration"];
+
+/**
+ * A report whose own conclusions disagree (outcome_conflict) has to be answered
+ * with every one of them: "not cleared" alone hides that Technical Clearance
+ * says Yes. When the answer leaves a conclusion out, the report's conclusions
+ * are added as recorded. Only for a few reports, so a long list is not padded.
+ */
+export function addConflicts(answer: string, tables: CheckTable[]): string {
+  const rows = tables.flatMap((t) => t.rows).filter((r) => isTrue(r.outcome_conflict) && typeof r.outcome_summary === "string");
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  for (const r of rows) {
+    const id = String(r.report_id ?? r.job_id ?? "");
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const summary = String(r.outcome_summary);
+    const named = CONCLUSION_PARTS.filter((p) => summary.includes(`${p}:`));
+    const lower = answer.toLowerCase();
+    if (named.every((p) => lower.includes(p.toLowerCase()))) continue;
+    lines.push(`The report's own conclusions disagree${id ? ` (${id})` : ""}: ${summary}`);
+  }
+  if (lines.length === 0 || seen.size > 3) return answer;
+  return `${answer.trim()}\n\n${lines.join("\n")}`;
+}
+
+function isTrue(v: unknown): boolean {
+  return v === true || v === "true" || v === "t";
+}

@@ -8,7 +8,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { markedAs, parseAmounts } from "../src/data/buildFacts";
 import { matchDetails, ReportDetail } from "../src/retrieval/details";
-import { narrowByDetails } from "../src/retrieval/entities";
+import { narrowByDetails, narrowChatByDetails } from "../src/retrieval/entities";
 import { missingRows, tableProblems, repairFromTables, statesNumber, CheckTable } from "../src/data/answerChecks";
 import { closingClause, quotesValue } from "../src/retrieval/verify";
 import { premiseNotes, rowsBehindCount, isPlainLookup, DataCatalog } from "../src/data/dataEngine";
@@ -67,6 +67,16 @@ test("details narrow inside the vendor already named, and never override an expl
   assert.deepEqual(narrowByDetails("the 5-drum Polycab lot", base, REPORTS).jobIds, ["PH2"]);
   const explicit = { ...base, jobIds: ["PH9"] };
   assert.deepEqual(narrowByDetails("PH9, the 5-drum lot", explicit, REPORTS).jobIds, ["PH9"]);
+});
+
+test("a follow-up's own detail wins over the earlier lot the rewrite still carries", () => {
+  const base = { jobIds: [], poids: [], vendors: ["Polycab India Ltd."], reportTypes: [] };
+  const rewrite = "Sequential Length Marking, 5-drum vs 10-drum Polycab report";
+  assert.deepEqual(narrowChatByDetails("same thing for the 10 drum polycab?", rewrite, base, REPORTS).jobIds, ["PH1"]);
+  // no detail of its own: the rewrite's details still count
+  assert.deepEqual(narrowChatByDetails("and the marking?", "Sequential Length Marking in the 5-drum Polycab lot", base, REPORTS).jobIds, ["PH2"]);
+  // pointing away: the rewrite's lot is never used to narrow
+  assert.deepEqual(narrowChatByDetails("and the other lot?", "the 5-drum Polycab lot", base, REPORTS).jobIds, []);
 });
 
 const list = (rows: Record<string, unknown>[]): CheckTable => ({ title: "Checks marked Not Ok", columns: Object.keys(rows[0]), rows });

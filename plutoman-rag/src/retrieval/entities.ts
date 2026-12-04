@@ -253,9 +253,20 @@ export async function resolveChatEntities(
   rewritten: string
 ): Promise<ResolvedEntities> {
   const m = matchChatEntities(message, rewritten, await loadCatalog(tenantId));
-  // Details count from the rewrite too ("same for the 10 drum polycab?"), unless the message points away.
-  const text = CONTRASTIVE.test(message) || rewritten === message ? message : `${message} ${rewritten}`;
-  return toFilters(narrowByDetails(text, m, await detailsOf(tenantId)));
+  return toFilters(narrowChatByDetails(message, rewritten, m, await detailsOf(tenantId)));
+}
+
+/**
+ * Details for a chat turn. The user's own words come first: in "same thing for
+ * the 10 drum polycab?" the rewrite also carries the earlier turn's "5-drum",
+ * and the two details together contradict each other and pin nothing down.
+ * The rewrite's details count only when the message gives none of its own,
+ * and never when the message points away ("the other lot"). Pure.
+ */
+export function narrowChatByDetails(message: string, rewritten: string, m: EntityMatch, reports: ReportDetail[]): EntityMatch {
+  const fromMessage = narrowByDetails(message, m, reports);
+  if (fromMessage !== m || CONTRASTIVE.test(message) || rewritten === message) return fromMessage;
+  return narrowByDetails(`${message} ${rewritten}`, m, reports);
 }
 
 /** Pure core of resolveChatEntities (unit-testable without a database). */
