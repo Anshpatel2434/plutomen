@@ -222,6 +222,17 @@ export function leaksInstructions(answer: string): boolean {
   return RULE_WINDOWS.some((win) => a.includes(` ${win} `));
 }
 
+/**
+ * True when there is nothing at all to answer from: no retrieved passage and no
+ * computed block. A computed block alone (a premise correction, a "not recorded"
+ * note, or rows from the database) is enough to answer, so a question such as
+ * "ABB is our biggest cable supplier, how many metres?" whose filters match no
+ * passage still gets its premise corrected instead of a flat "nothing found". Pure.
+ */
+export function nothingToAnswerFrom(hits: RetrievalHit[], computed: ComputedInput | null): boolean {
+  return hits.length === 0 && !(computed?.block ?? "").trim();
+}
+
 /** Progress of one answer, for callers that show it while it is written (POST /chat/stream). */
 export interface GenerationHooks {
   /** Each piece of the first draft as the model writes it (still carries [S1]-style markers). */
@@ -247,7 +258,7 @@ export async function generateAnswer(
   /** Reports this turn asked to look past; kept out of `hits` on purpose. */
   excluded: string[] = []
 ): Promise<GenerationResult> {
-  if (hits.length === 0) {
+  if (nothingToAnswerFrom(hits, computed)) {
     return {
       answer:
         "I could not find any relevant inspection records for that query in the index.",

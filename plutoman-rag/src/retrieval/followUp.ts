@@ -43,6 +43,11 @@ const REFERRING = new RegExp(
     `\\b(this|that)\\s+(${THING})\\b`,
     `\\b(these|those)\\s+(?!(${CORPUS_PLURAL})\\b)(${THING})s?\\b`,
     `\\bof (them|those|these)\\b`,
+    // Hindi / Hinglish connectives and demonstratives: "aur PH...?", "iska vendor kaun hai?".
+    `^\\s*(aur|ab|phir|wahi|usi)\\b`,
+    `\\b(iska|iski|iske|uska|uski|uske|unka|unki|unke|wahi|usi)\\b`,
+    // "the Siemens one", "the Polycab one": a named thing pointing back at an earlier one.
+    `\\bthe \\w+ one\\b`,
   ].join("|"),
   "i"
 );

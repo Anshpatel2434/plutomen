@@ -66,3 +66,17 @@ test("'these reports' means everything held, not an earlier one", () => {
   standalone("how many distinct purchase orders do these reports cover?");
   needsHistory("what else was wrong in these checks?");
 });
+
+test("Hindi and Hinglish connectives and pronouns keep history", () => {
+  // A Hinglish "and in <id>?" follow-up must not be treated as standalone.
+  needsHistory("aur PH2026100004 mein?", true);
+  needsHistory("aur iska vendor kaun hai?");
+  needsHistory("uski inspection date kya thi?");
+  needsHistory("wahi report dikhao");
+});
+
+test("'the <name> one' points back at an earlier report", () => {
+  // "the <vendor> one" refers back to a report from an earlier turn.
+  needsHistory("and the ABB one?");
+  needsHistory("what about the Polycab one?");
+});

@@ -7,6 +7,7 @@
  */
 import { withTenantRead } from "../db";
 import { guardSql } from "./sqlGuard";
+import { cleanSql } from "./sqlRepair";
 
 export interface SqlTable {
   columns: string[];
@@ -19,7 +20,7 @@ export class SqlError extends Error {}
 const TIMEOUT_MS = 8000;
 
 export async function runSql(tenantId: string, rawSql: string): Promise<SqlTable> {
-  const guarded = guardSql(rawSql);
+  const guarded = guardSql(cleanSql(rawSql));
   if (!guarded.ok) throw new SqlError(guarded.reason);
   try {
     return await withTenantRead(tenantId, async (client) => {

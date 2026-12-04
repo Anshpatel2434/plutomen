@@ -24,6 +24,7 @@ import { withTenantRead } from "../db";
 import { getTenantDerived } from "../cache";
 import { Citation } from "../retrieval/citations";
 import { runSql, SqlError, SqlTable } from "./runSql";
+import { repairHint } from "./sqlRepair";
 import { runReports } from "./reports";
 
 export interface HistoryTurn {
@@ -306,6 +307,11 @@ export function planSystemPrompt(cat: DataCatalog, today: string): string {
     "22. A question may assert something that is not so (\"since Acme failed the IR test\", \"all five lots were Not",
     "    Ok\", \"as Acme has the most reports\"). Do not put the assertion in WHERE: select that test or measure for",
     "    every vendor or lot of the kind, so the answer can confirm it or say who it really applies to.",
+    "23. \"How many different / distinct people\" (engineers, inspectors) or other names: COUNT(DISTINCT value) over the",
+    "    matching inspection_items rows, plus a second query listing each distinct value with the reports it appears in.",
+    "    Never count rows when the question asks how many different ones.",
+    "24. Days between two dates of a lot (for example from the PO date to the inspection): (inspection_date - po_date)",
+    "    AS days FROM report_summary, one row per lot with report_id, job_id, vendor. Never leave the subtraction to the answer.",
     "19. Never guess keywords to decide what a note or value means (a note that \"points to a problem\", a \"serious\"",
     "    remark): select every row that has a note (note <> '') with its text, and the answer will judge them.",
     "18. A question that asks for a split or \"how many of each kind\" gets every kind: GROUP BY the column itself",
@@ -588,6 +594,30 @@ function historyBlock(history: HistoryTurn[]): string[] {
 }
 
 /**
+ * The user message for the answer step. Notes (premise corrections, "the records
+ * do not hold X") are shown even when there are no tables, so the answer can say
+ * what the records do not contain instead of giving up. Pure.
+ */
+export function dataAnswerUser(
+  question: string,
+  tables: DataTable[],
+  notes: string[],
+  history: HistoryTurn[] = []
+): string {
+  const lines = [...historyBlock(history)];
+  if (notes.length > 0) lines.push("CHECK THE QUESTION'S ASSUMPTIONS:", ...notes.map((n) => `- ${n}`), "");
+  lines.push(
+    "RESULT",
+    tables.length > 0
+      ? tables.map((t) => renderTable(t)).join("\n\n")
+      : "(no table: the records do not hold the figure asked about)",
+    "",
+    `QUESTION: ${question}`
+  );
+  return lines.join("\n");
+}
+
+/**
  * Answer `question` from the inspection tables, or return null when it is a
  * lookup / the engine has no trustworthy result (the caller falls back to search).
  */
@@ -597,13 +627,15 @@ export async function answerWithData(
   history: HistoryTurn[] = []
 ): Promise<DataAnswer | null> {
   const computed = await computeTables(tenantId, question, history);
-  if (!computed || computed.tables.length === 0) return null;
-  const { tables, reportsTotal } = computed;
+  // Nothing to show (no table, no note): the caller falls back to search.
+  if (!computed || !hasComputed(computed)) return null;
+  const { tables, reportsTotal, notes } = computed;
 
-  const results = tables.map((t) => renderTable(t)).join("\n\n");
-  const user = [...historyBlock(history), "RESULT", results, "", `QUESTION: ${question}`].join("\n");
+  const user = dataAnswerUser(question, tables, notes, history);
   let answer = await chatComplete({ system: ANSWER_SYSTEM_PROMPT, user, maxTokens: DATA_MAX_TOKENS, numCtx: 8192, model: model() });
-  let invented = inventedNumbers(answer, tables, question);
+  // Figures in a premise note (e.g. "the records hold 11") are allowed, so the
+  // number checks apply only when there is a table to check against.
+  let invented = tables.length > 0 ? inventedNumbers(answer, tables, question) : [];
   if (invented.length > 0) {
     answer = await chatComplete({
       system: ANSWER_SYSTEM_PROMPT,
@@ -623,7 +655,7 @@ export async function answerWithData(
   }
   // Still a figure the database did not produce, or wording that says nothing
   // was found although rows were: show the result itself.
-  if (invented.length > 0 || deniesResult(answer, tables)) answer = plainAnswer(tables);
+  if (tables.length > 0 && (invented.length > 0 || deniesResult(answer, tables))) answer = plainAnswer(tables);
 
   return {
     answer: answer.trim(),
@@ -857,10 +889,11 @@ export async function computeTables(
       } catch (err) {
         trace(`query failed (${err instanceof Error ? err.message.slice(0, 160) : "error"}): ${sql.replace(/\s+/g, " ").slice(0, 300)}`);
         if (!(err instanceof SqlError) || attempt === 1) break;
+        const hint = repairHint(err.message, sql);
         const fixed = parsePlan(
           await chatComplete({
             system,
-            user: [ask, "", "YOUR QUERY:", "```sql", sql, "```", "", `IT FAILED: ${err.message}`, "", "Reply with the corrected query only, in a ```sql block."].join("\n"),
+            user: [ask, "", "YOUR QUERY:", "```sql", sql, "```", "", `IT FAILED: ${err.message}`, ...(hint ? [`HOW TO FIX IT: ${hint}`] : []), "", "Reply with the corrected query only, in a ```sql block."].join("\n"),
             maxTokens: DATA_MAX_TOKENS,
             numCtx: 8192,
             model: model(),
