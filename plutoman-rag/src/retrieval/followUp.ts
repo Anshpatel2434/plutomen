@@ -68,6 +68,10 @@ const PRONOUN = /\b(it|its|they|them|their|theirs|he|him|his|she|her|hers)\b/i;
 const CORPUS_NOUN =
   /\b(reports?|lots?|jobs?|inspections?|vendors?|suppliers?|sites?|documents?|files?|records?|engineers?|inspectors?|purchase orders?|pos?|checklists?)\b/i;
 
+/** Record nouns in the plural: a set the question is asking across. */
+const CORPUS_SET =
+  /\b(reports|lots|jobs|inspections|vendors|suppliers|sites|documents|files|records|engineers|inspectors|purchase orders|pos|checklists)\b/i;
+
 /** Quantifiers that scope a question to everything held, with no entity named. */
 const GLOBAL = /\b(all|every|each|overall|across|in total|altogether|anywhere|anyone|anybody)\b/i;
 
@@ -86,5 +90,9 @@ export function isSelfContained(message: string, namesOwnEntity: boolean): boole
   // It does — so a pronoun in it is being used within the sentence, unless the
   // sentence names nothing concrete for the pronoun to pick up.
   if (PRONOUN.test(message) && !namesOwnEntity && !CORPUS_NOUN.test(message)) return false;
+  // "Which PO was it under?": a record noun in the singular does not give the
+  // pronoun anything to pick up — only a set ("the lots ... they") or an
+  // everything-word does. Without one, "it" is the report discussed earlier.
+  if (PRONOUN.test(message) && !namesOwnEntity && !GLOBAL.test(message) && !CORPUS_SET.test(message)) return false;
   return true;
 }

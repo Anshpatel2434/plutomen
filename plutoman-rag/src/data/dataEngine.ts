@@ -186,6 +186,10 @@ VIEW checks  (one row per check row; the same columns as inspection_items withou
   report_id, job_id, report_type, site, vendor, inspection_date, section, item, value, measurement, note, result, marked, page, position
   result is NULL when the row records a reading only.
 
+VIEW attachments  (one row per photo or file the checklist requires: whether it was attached)
+  report_id, job_id, report_type, site, vendor, inspection_date, section, item, value, note, page, position
+  attached     boolean  false when the report marks it 'Not Attached': missing photos are WHERE NOT attached
+
 VIEW lot_quantities  (one row per quantity of a lot, next to how that lot concluded: use it whenever quantities are
                       added up, or filtered or split by outcome, vendor or report type)
   report_id, job_id, report_type, site, vendor, inspection_date, item, value, page
@@ -300,6 +304,8 @@ export function planSystemPrompt(cat: DataCatalog, today: string): string {
     "    select all of them (WHERE po_number IN (SELECT po_number FROM report_summary WHERE vendor ILIKE '%acme%')).",
     "    A lot is found by any other detail recorded in it (an engineer, a code) with",
     "    report_id IN (SELECT report_id FROM inspection_items WHERE value ILIKE '%suresh%').",
+    "25. Photos and files (attached, missing, not uploaded): the view attachments, never checks. A photo missing",
+    "    from a report is WHERE NOT attached AND item ILIKE '%<word of the photo>%'.",
     "17. Oldest, newest, before, after, by any other date written in a value (a validity date): use dated_items and",
     "    ORDER BY value_date. The inspection's own date is inspection_date.",
     "20. Observations and their severity (Minor, Major, Critical) are the view observations, and per lot the columns",

@@ -1,6 +1,6 @@
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { addGroupBy, cleanSql, missingFilterHint, repairHint, tablesIn, TABLE_COLUMNS } from "../src/data/sqlRepair";
+import { addGroupBy, cleanSql, countOverRows, missingFilterHint, repairHint, tablesIn, TABLE_COLUMNS } from "../src/data/sqlRepair";
 import { guardSql } from "../src/data/sqlGuard";
 import { SCHEMA } from "../src/data/dataEngine";
 import { closePool } from "../src/db";
@@ -91,4 +91,17 @@ test("the new columns are documented where the model reads them", () => {
   for (const c of ["product_spec", "po_number"]) assert.ok(TABLE_COLUMNS.lot_quantities.includes(c));
   assert.ok(TABLE_COLUMNS.report_summary.includes("product_spec"));
   assert.match(SCHEMA, /product_spec/);
+});
+
+test("a row list with a count becomes a window count, not a GROUP BY of every column", () => {
+  const sql = "SELECT report_id, job_id, vendor, critical_observations, COUNT(*) AS reports FROM report_summary WHERE critical_observations > 0";
+  const want = "SELECT report_id, job_id, vendor, critical_observations, COUNT(*) OVER () AS reports FROM report_summary WHERE critical_observations > 0";
+  assert.equal(countOverRows(sql), want);
+  assert.equal(addGroupBy('column "report_summary.report_id" must appear in the GROUP BY clause', sql), want);
+  assert.ok(guardSql(want).ok);
+  // not a row list: left to GROUP BY
+  assert.equal(countOverRows("SELECT vendor, COUNT(*) FROM report_summary"), null);
+  // already windowed or already grouped: nothing to do
+  assert.equal(countOverRows("SELECT report_id, COUNT(*) OVER () FROM report_summary"), null);
+  assert.equal(countOverRows("SELECT report_id, COUNT(*) FROM report_summary GROUP BY report_id"), null);
 });

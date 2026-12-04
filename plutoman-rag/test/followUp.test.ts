@@ -80,3 +80,11 @@ test("'the <name> one' points back at an earlier report", () => {
   needsHistory("and the ABB one?");
   needsHistory("what about the Polycab one?");
 });
+
+test("a pronoun next to a singular record noun still points back", () => {
+  needsHistory("which PO was it under?");
+  needsHistory("what was its SAP code?");
+  // a set or an everything-word gives the pronoun its subject
+  standalone("which lots failed and what were their vendors?");
+  standalone("list every report and its PO");
+});

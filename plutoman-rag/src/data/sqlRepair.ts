@@ -35,6 +35,7 @@ export const TABLE_COLUMNS: Record<string, string[]> = {
     "declaration_result", "test_results", "technical_clearance", "declaration", "outcome_summary", "outcome_conflict",
     "po_number", "po_date", "product_spec",
   ],
+  attachments: [...ROW_KEYS, "section", "item", "value", "note", "page", "position", "attached"],
   dated_items: [...ROW_KEYS, "area", "section", "item", "value", "page", "value_date"],
   inspection_amounts: [...ROW_KEYS, "area", "section", "item", "value", "page", "position", "amount", "unit"],
 };
@@ -126,6 +127,8 @@ export function addGroupBy(message: string, sql: string): string | null {
   if (!m) return null;
   const col = m[1];
   const s = sql.trim().replace(/;\s*$/, "");
+  const windowed = countOverRows(s);
+  if (windowed) return windowed;
   if (/^\s*with\b/i.test(s) || topLevel(s, /union\b/i) !== -1) return null;
   const group = topLevel(s, /group\s+by\b/i);
   const tail = [topLevel(s, /having\b/i), topLevel(s, /order\s+by\b/i), topLevel(s, /limit\b/i)].filter((i) => i !== -1);
@@ -155,4 +158,25 @@ export function missingFilterHint(question: string, sql: string): string | null 
     `The question asks only about ${left.map(cap).join(" / ")} observations, but the query does not filter on it: ` +
     `in observations use severity = '${cap(left[0])}'; in report_summary use ${left[0]}_observations.`
   );
+}
+
+const AGG = /\b(count|sum|avg|min|max)\s*\(([^()]*)\)(?!\s*over\b)/gi;
+
+/**
+ * "SELECT report_id, job_id, vendor, COUNT(*) AS n FROM ... WHERE ..." lists
+ * rows AND counts them: grouping by every listed column would make each count
+ * 1. What is meant is the count over the listed rows, a window: COUNT(*) OVER ().
+ * Applies only when the outer SELECT lists rows (report_id or job_id) and has
+ * no GROUP BY. Returns null otherwise.
+ */
+export function countOverRows(sql: string): string | null {
+  if (/^\s*with\b/i.test(sql) || topLevel(sql, /group\s+by\b/i) !== -1) return null;
+  const start = /^\s*select\s+(distinct\s+)?/i.exec(sql);
+  const from = topLevel(sql, /from\b/i);
+  if (!start || from === -1) return null;
+  const list = sql.slice(start[0].length, from);
+  if (!/(^|,)\s*([\w.]*\.)?(report_id|job_id)\s*(,|$|\s+as\b)/i.test(list)) return null;
+  const changed = list.replace(AGG, (_m, fn: string, arg: string) => `${fn}(${arg}) OVER ()`);
+  if (changed === list) return null;
+  return `${sql.slice(0, start[0].length)}${changed}${sql.slice(from)}`;
 }
