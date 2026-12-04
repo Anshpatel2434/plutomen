@@ -25,7 +25,7 @@ import {
 import { chatComplete } from "../llm";
 import { config } from "../config";
 import { findProblems, dropUndefinedExplanations, unquotedSources } from "./verify";
-import { CheckTable, tableProblems, repairFromTables, addConflicts } from "../data/answerChecks";
+import { CheckTable, tableProblems, repairFromTables, addConflicts, addTotal } from "../data/answerChecks";
 import { AggregateFact, renderFacts } from "./facts";
 
 // Re-exported for existing importers (conversation.ts, routes).
@@ -348,6 +348,6 @@ export async function generateAnswer(
   // Citations = the sources the answer actually cites; markers become labels.
   const { text, cited } = renderCitations(final, ordered);
   // Lists, counts and figures are made to agree with the computed tables.
-  const answer = plainWording(declineOverride(query, addConflicts(repairFromTables(query, stripLeftoverMarkers(text), tables), computed?.tables ?? [])));
+  const answer = plainWording(declineOverride(query, addTotal(query, addConflicts(repairFromTables(query, stripLeftoverMarkers(text), tables), computed?.tables ?? []), computed?.tables ?? [])));
   return { answer, citations: citedSources(ordered, cited), verification };
 }

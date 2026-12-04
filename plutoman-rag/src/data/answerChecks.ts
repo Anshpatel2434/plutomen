@@ -314,3 +314,36 @@ export function addConflicts(answer: string, tables: CheckTable[]): string {
 function isTrue(v: unknown): boolean {
   return v === true || v === "true" || v === "t";
 }
+
+const ASKS_TOTAL = /\b(how many|how much|total|in all|altogether|together|combined|sum)\b/i;
+
+/**
+ * "How many metres under PO X?" where the summing query failed and only the
+ * per-lot list survived: the answer then lists 5000 and 3000 and never says
+ * 8000. When the question asks for a total, no table already holds one, and a
+ * list of two or more lots carries an amount in one unit, the total is added
+ * here, worked out in code (the model never adds up). Pure.
+ */
+export function addTotal(question: string, answer: string, tables: (CheckTable & { sql?: string })[]): string {
+  if (!ASKS_TOTAL.test(question)) return answer;
+  const lists = tables.filter((t) => t.columns.includes("amount") && t.rows.length >= 2);
+  if (lists.length !== 1) return answer;
+  // A table of one row is already a computed figure (a SUM): nothing to add.
+  if (tables.some((t) => t.rows.length === 1 && t !== lists[0])) return answer;
+  const t = lists[0];
+  const units = new Set(
+    t.columns.includes("unit")
+      ? t.rows.map((r) => String(r.unit ?? ""))
+      : [/\bunit\s*=\s*'([a-z]+)'/i.exec(t.sql ?? "")?.[1] ?? ""]
+  );
+  if (units.size !== 1) return answer;
+  const unit = [...units][0];
+  if (!unit) return answer;
+  const amounts = t.rows.map((r) => Number(r.amount));
+  if (amounts.some((a) => !Number.isFinite(a))) return answer;
+  const total = Math.round(amounts.reduce((a, b) => a + b, 0) * 1000) / 1000;
+  const plain = String(total);
+  const grouped = total.toLocaleString("en-US");
+  if (answer.includes(plain) || answer.includes(grouped)) return answer;
+  return `${answer.trim()}\n\nTotal: ${plain} ${unit} across ${t.rows.length} lots.`;
+}

@@ -252,8 +252,54 @@ export async function resolveChatEntities(
   message: string,
   rewritten: string
 ): Promise<ResolvedEntities> {
-  const m = matchChatEntities(message, rewritten, await loadCatalog(tenantId));
-  return toFilters(narrowChatByDetails(message, rewritten, m, await detailsOf(tenantId)));
+  return toFilters(chatMatch(message, rewritten, await loadCatalog(tenantId), await detailsOf(tenantId)));
+}
+
+/**
+ * The report(s) a chat turn is about. Pure.
+ *
+ * The rewrite is the model's paraphrase with the earlier turn folded in, so it
+ * usually still carries the earlier report's Job ID. That ID must not beat what
+ * the user names in this message: "and for the 6-drum Finolex lot?" after a turn
+ * about KEI is about the Finolex lot, and filtering on the KEI Job ID would
+ * search only the report the user just moved away from.
+ *
+ *   1. An ID in the message, or a contrastive message: the message alone.
+ *   2. A detail in the message that pins reports ("5-drum", a PO, an engineer),
+ *      inside the vendor / type it names: those reports.
+ *   3. A vendor or type in the message: the rewrite's IDs only if they belong
+ *      to it ("and the Finolex engineer?" stays on the Finolex lot discussed);
+ *      otherwise the vendor / type as named.
+ *   4. Nothing of its own ("and its drum length?"): the rewrite, as before.
+ */
+export function chatMatch(
+  message: string,
+  rewritten: string,
+  catalog: EntityCatalog,
+  reports: ReportDetail[]
+): EntityMatch {
+  const own = matchEntities(message, catalog);
+  if (own.jobIds.length > 0 || own.poids.length > 0 || CONTRASTIVE.test(message) || rewritten === message) {
+    return narrowByDetails(message, own, reports);
+  }
+  const pinned = narrowByDetails(message, own, reports);
+  if (pinned !== own) return pinned;
+  const m = matchChatEntities(message, rewritten, catalog);
+  if (own.vendors.length === 0 && own.reportTypes.length === 0) {
+    return narrowChatByDetails(message, rewritten, m, reports);
+  }
+  const fits = (id: string, key: "jobId" | "reportId"): boolean => {
+    const r = reports.find((x) => x[key] === id);
+    if (!r) return false;
+    return (
+      (own.vendors.length === 0 || (r.vendor !== null && own.vendors.includes(r.vendor))) &&
+      (own.reportTypes.length !== 1 || r.reportType === own.reportTypes[0])
+    );
+  };
+  const jobIds = m.jobIds.filter((j) => fits(j, "jobId"));
+  const poids = m.poids.filter((p) => fits(p, "reportId"));
+  if (jobIds.length > 0 || poids.length > 0) return { ...own, jobIds, poids };
+  return own;
 }
 
 /**

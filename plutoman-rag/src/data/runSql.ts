@@ -7,7 +7,7 @@
  */
 import { withTenantRead } from "../db";
 import { guardSql } from "./sqlGuard";
-import { cleanSql } from "./sqlRepair";
+import { addGroupBy, cleanSql } from "./sqlRepair";
 
 export interface SqlTable {
   columns: string[];
@@ -20,6 +20,21 @@ export class SqlError extends Error {}
 const TIMEOUT_MS = 8000;
 
 export async function runSql(tenantId: string, rawSql: string): Promise<SqlTable> {
+  // A missing GROUP BY column is fixed here, mechanically (up to 3 columns),
+  // so the model's one correction round is kept for errors that need thought.
+  let sql = rawSql;
+  for (let i = 0; ; i++) {
+    try {
+      return await runOnce(tenantId, sql);
+    } catch (err) {
+      const fixed = i < 3 && err instanceof SqlError ? addGroupBy(err.message, cleanSql(sql)) : null;
+      if (!fixed) throw err;
+      sql = fixed;
+    }
+  }
+}
+
+async function runOnce(tenantId: string, rawSql: string): Promise<SqlTable> {
   const guarded = guardSql(cleanSql(rawSql));
   if (!guarded.ok) throw new SqlError(guarded.reason);
   try {

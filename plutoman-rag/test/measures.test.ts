@@ -8,7 +8,7 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { markedAs, parseAmounts } from "../src/data/buildFacts";
 import { matchDetails, ReportDetail } from "../src/retrieval/details";
-import { narrowByDetails, narrowChatByDetails } from "../src/retrieval/entities";
+import { narrowByDetails, narrowChatByDetails, chatMatch } from "../src/retrieval/entities";
 import { missingRows, tableProblems, repairFromTables, statesNumber, CheckTable } from "../src/data/answerChecks";
 import { closingClause, quotesValue } from "../src/retrieval/verify";
 import { premiseNotes, rowsBehindCount, isPlainLookup, DataCatalog } from "../src/data/dataEngine";
@@ -77,6 +77,33 @@ test("a follow-up's own detail wins over the earlier lot the rewrite still carri
   assert.deepEqual(narrowChatByDetails("and the marking?", "Sequential Length Marking in the 5-drum Polycab lot", base, REPORTS).jobIds, ["PH2"]);
   // pointing away: the rewrite's lot is never used to narrow
   assert.deepEqual(narrowChatByDetails("and the other lot?", "the 5-drum Polycab lot", base, REPORTS).jobIds, []);
+});
+
+test("a follow-up naming another lot is not held to the earlier turn's Job ID", () => {
+  const reps: ReportDetail[] = [
+    R("POID-4000000001", "PH2026000001", "Polycab India Ltd.", "LT_Power_Cables", [[10, "drum"]], []),
+    R("POID-4000000002", "PH2026000002", "Polycab India Ltd.", "LT_Power_Cables", [[5, "drum"]], []),
+    R("POID-4000000003", "PH2026000003", "Kirloskar Electric Company Ltd.", "LT_Mini_Pillar", [[75, "nos"]], []),
+    R("POID-4000000004", "PH2026000004", "Larsen & Toubro Ltd.", "LT_Mini_Pillar", [[25, "nos"]], []),
+  ];
+  const catalog = {
+    vendors: ["Polycab India Ltd.", "Kirloskar Electric Company Ltd.", "Larsen & Toubro Ltd."],
+    reportTypes: ["LT_Power_Cables", "LT_Mini_Pillar"],
+    poids: reps.map((r) => r.reportId),
+  };
+  const ids = (msg: string, rw: string) => chatMatch(msg, rw, catalog, reps).jobIds;
+  // the rewrite still carries the earlier lot; the message names the 5-drum Polycab lot
+  assert.deepEqual(ids("and for the 5-drum Polycab lot?", "conductor resistance of PH2026000003 and the 5-drum Polycab lot"), ["PH2026000002"]);
+  // a detail alone, no vendor: the lot the detail pins
+  assert.deepEqual(ids("aur 25 Nos wale lot mein?", "drum length in PH2026000001 for the 25 Nos lot"), ["PH2026000004"]);
+  // a vendor only: the earlier lot is kept when it is that vendor's ...
+  assert.deepEqual(ids("and the Polycab engineer?", "AEML engineer of PH2026000001 (Polycab)"), ["PH2026000001"]);
+  // ... and dropped when it is another vendor's
+  const k = chatMatch("and for Kirloskar?", "drum length of PH2026000001", catalog, reps);
+  assert.deepEqual(k.jobIds, []);
+  assert.deepEqual(k.vendors, ["Kirloskar Electric Company Ltd."]);
+  // nothing of its own: the rewrite's lot, as before
+  assert.deepEqual(ids("and its PO?", "PO number of PH2026000001"), ["PH2026000001"]);
 });
 
 const list = (rows: Record<string, unknown>[]): CheckTable => ({ title: "Checks marked Not Ok", columns: Object.keys(rows[0]), rows });

@@ -24,7 +24,7 @@ import { withTenantRead } from "../db";
 import { getTenantDerived } from "../cache";
 import { Citation } from "../retrieval/citations";
 import { runSql, SqlError, SqlTable } from "./runSql";
-import { repairHint } from "./sqlRepair";
+import { missingFilterHint, repairHint } from "./sqlRepair";
 import { runReports } from "./reports";
 
 export interface HistoryTurn {
@@ -169,6 +169,7 @@ VIEW report_summary  (one row per report: anything counted, ranked or compared p
   marked_not_ok      integer  checks the inspector wrote 'Not Ok' against
   po_number          text     the purchase order the lot was inspected against, e.g. '4500134567' (lots can share one)
   po_date            date     the date of that purchase order
+  product_spec       text     the lot's product as written, e.g. the cable size '3C x 400 sq.mm Al, XLPE, Armoured'; NULL when none is recorded
   observations       integer  how many inspection observations the report lists
   critical_observations, major_observations, minor_observations   integer  observations of each severity
   worst_observation  text     'Critical' | 'Major' | 'Minor'; NULL when the report has no observation
@@ -193,6 +194,7 @@ VIEW lot_quantities  (one row per quantity of a lot, next to how that lot conclu
   test_results_result, clearance_result, declaration_result   'PASS' | 'FAIL' | 'CONDITIONAL'
   test_results, technical_clearance, declaration   the conclusion as written
   outcome_summary, outcome_conflict
+  po_number, po_date, product_spec   as in report_summary: quantities per PO or per cable size GROUP BY these
 
 VIEW dated_items  (one row per recorded value that contains a date, e.g. 'PO No. 4500134567 dated 01-Jul-2026')
   report_id, job_id, report_type, site, vendor, inspection_date, area, section, item, value, page
@@ -244,6 +246,8 @@ export function planSystemPrompt(cat: DataCatalog, today: string): string {
     "not hold at all: nothing in the columns, the quantities or the item lists below is that thing (for example prices,",
     "complaints from the field, delivery dates or delays, certificates, how many units were sampled). Never answer",
     "such a question with a different measure under the asked-for name, and never work one out from other dates.",
+    "Rankings by something the records do not measure (on-time delivery, punctuality, reliability, price, service) are",
+    "NOT_RECORDED too: the days from PO date to inspection are not a delivery record.",
     "Every other question is answered with SQL: anything about several reports, a whole section, a vendor, a site or",
     "a person across reports; anything asking which, how many, list, all, any, compare, most, least, rate, share,",
     "summary or overview.",
@@ -289,7 +293,8 @@ export function planSystemPrompt(cat: DataCatalog, today: string): string {
     "    summary of a vendor includes the SUM per unit as well as each lot. A question about HOW MANY UNITS is a",
     "    SUM(amount), never a COUNT of reports. Never add up text values yourself. Always add a second query that lists",
     "    each lot's own quantity (report_id, job_id, vendor, item, value, page FROM lot_quantities with the same filter).",
-    "    Readings of checks (mm, percent, ohm) are in inspection_amounts.",
+    "    Readings of checks (mm, percent, ohm) are in inspection_amounts. Quantities under one PO or per cable size:",
+    "    the same table, WHERE po_number = '...' or GROUP BY product_spec, unit.",
     "16. Purchase orders are po_number and po_date in report_summary: lots against the same PO are GROUP BY po_number,",
     "    how many POs is COUNT(DISTINCT po_number), the oldest PO is ORDER BY po_date. To compare lots that share a PO,",
     "    select all of them (WHERE po_number IN (SELECT po_number FROM report_summary WHERE vendor ILIKE '%acme%')).",
@@ -883,6 +888,22 @@ export async function computeTables(
   for (const q of plan.queries) {
     let sql = q.sql;
     let table: SqlTable | null = null;
+    // A word of the question the query must filter on but does not (a severity):
+    // ONE correction before running, with the exact filter to add.
+    const unfiltered = missingFilterHint(question, sql);
+    if (unfiltered) {
+      trace(`query misses a filter (${unfiltered.slice(0, 120)})`);
+      const fixed = parsePlan(
+        await chatComplete({
+          system,
+          user: [ask, "", "YOUR QUERY:", "```sql", sql, "```", "", `IT IS INCOMPLETE: ${unfiltered}`, "", "Reply with the corrected query only, in a ```sql block."].join("\n"),
+          maxTokens: DATA_MAX_TOKENS,
+          numCtx: 8192,
+          model: model(),
+        })
+      );
+      if (fixed.route === "data" && !missingFilterHint(question, fixed.queries[0].sql)) sql = fixed.queries[0].sql;
+    }
     for (let attempt = 0; attempt < 2 && !table; attempt++) {
       try {
         table = await runSql(tenantId, sql);

@@ -24,7 +24,7 @@ export const TABLE_COLUMNS: Record<string, string[]> = {
   inspection_items: [...ROW_KEYS, "area", "section", "item", "value", "measurement", "note", "result", "marked", "page", "position"],
   report_summary: [
     ...REPORT_COLS, "checks", "passed", "failed", "conditional", "no_verdict", "pass_rate_percent", "marked_not_ok",
-    "po_number", "po_date", "observations", "critical_observations", "major_observations", "minor_observations",
+    "po_number", "po_date", "product_spec", "observations", "critical_observations", "major_observations", "minor_observations",
     "worst_observation",
   ],
   observations: [...ROW_KEYS, "item", "value", "note", "page", "severity"],
@@ -33,6 +33,7 @@ export const TABLE_COLUMNS: Record<string, string[]> = {
   lot_quantities: [
     ...ROW_KEYS, "item", "value", "page", "amount", "unit", "test_results_result", "clearance_result",
     "declaration_result", "test_results", "technical_clearance", "declaration", "outcome_summary", "outcome_conflict",
+    "po_number", "po_date", "product_spec",
   ],
   dated_items: [...ROW_KEYS, "area", "section", "item", "value", "page", "value_date"],
   inspection_amounts: [...ROW_KEYS, "area", "section", "item", "value", "page", "position", "amount", "unit"],
@@ -94,4 +95,64 @@ export function repairHint(message: string, sql: string): string | null {
     return "Reply with the statement alone: it must begin with SELECT or WITH, with no words, title or comment before it.";
   }
   return null;
+}
+
+/** Index of the first match of `re` outside parentheses and string literals, or -1. */
+function topLevel(sql: string, re: RegExp): number {
+  let depth = 0;
+  let quoted = false;
+  for (let i = 0; i < sql.length; i++) {
+    const c = sql[i];
+    if (c === "'") quoted = !quoted;
+    if (quoted) continue;
+    if (c === "(") depth++;
+    else if (c === ")") depth--;
+    else if (depth === 0 && /[a-z]/i.test(c) && (i === 0 || !/[a-z0-9_]/i.test(sql[i - 1]))) {
+      const m = re.exec(sql.slice(i));
+      if (m && m.index === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Mechanical fix for Postgres' "column X must appear in the GROUP BY clause":
+ * add X to the outer GROUP BY (creating it before ORDER BY / LIMIT if there is
+ * none). Saves the model's single correction round for errors that need
+ * thought. Returns null when the error is another one or the shape is unsure.
+ */
+export function addGroupBy(message: string, sql: string): string | null {
+  const m = /column "([a-z_][a-z0-9_.]*)" must appear in the GROUP BY clause/i.exec(message);
+  if (!m) return null;
+  const col = m[1];
+  const s = sql.trim().replace(/;\s*$/, "");
+  if (/^\s*with\b/i.test(s) || topLevel(s, /union\b/i) !== -1) return null;
+  const group = topLevel(s, /group\s+by\b/i);
+  const tail = [topLevel(s, /having\b/i), topLevel(s, /order\s+by\b/i), topLevel(s, /limit\b/i)].filter((i) => i !== -1);
+  if (group !== -1) {
+    const end = tail.filter((i) => i > group);
+    const at = end.length ? Math.min(...end) : s.length;
+    return `${s.slice(0, at).trimEnd()}, ${col} ${s.slice(at)}`.trim();
+  }
+  const at = tail.length ? Math.min(...tail) : s.length;
+  return `${s.slice(0, at).trimEnd()} GROUP BY ${col} ${s.slice(at)}`.trim();
+}
+
+const SEVERITY = /\b(critical|major|minor)\b/gi;
+
+/**
+ * The question names an observation severity ("how many Major observations")
+ * but the query reads observations without it, so it counts every severity.
+ * Returns the instruction for one correction, or null. Pure.
+ */
+export function missingFilterHint(question: string, sql: string): string | null {
+  if (!/\bobservations?\b/i.test(question) || !/\b(from|join)\s+(observations|report_summary)\b/i.test(sql)) return null;
+  const asked = [...new Set([...question.matchAll(SEVERITY)].map((m) => m[1].toLowerCase()))];
+  const left = asked.filter((w) => !new RegExp(`\\b${w}`, "i").test(sql));
+  if (left.length === 0) return null;
+  const cap = (w: string) => w[0].toUpperCase() + w.slice(1);
+  return (
+    `The question asks only about ${left.map(cap).join(" / ")} observations, but the query does not filter on it: ` +
+    `in observations use severity = '${cap(left[0])}'; in report_summary use ${left[0]}_observations.`
+  );
 }
