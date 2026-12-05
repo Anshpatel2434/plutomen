@@ -10,6 +10,7 @@
  * verified JWT (req.auth.tenantId), never from the request body — a client
  * cannot ingest into or search another tenant.
  */
+import { cleanTraceId, withTraceId } from "../trace";
 import { Router, Request, Response, NextFunction } from "express";
 import { z } from "zod";
 import jwt from "jsonwebtoken";
@@ -45,6 +46,13 @@ import {
 } from "../conversation";
 
 export const router = Router();
+
+// A caller's x-trace-id tags this request's engine log lines (src/trace.ts).
+router.use((req: Request, _res: Response, next: NextFunction) => {
+  const id = cleanTraceId(req.header("x-trace-id"));
+  if (id) withTraceId(id, next);
+  else next();
+});
 
 /**
  * Try the data engine (counts, lists, comparisons, overviews — src/data/). It

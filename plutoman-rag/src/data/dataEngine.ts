@@ -18,6 +18,7 @@
  * procedure's wording, a definition) or the engine could not produce a
  * trustworthy result — the caller then falls back to search, as before.
  */
+import { traceTag } from "../trace";
 import { chatComplete } from "../llm";
 import { config } from "../config";
 import { withTenantRead } from "../db";
@@ -778,7 +779,7 @@ async function outcomeOf(tenantId: string, jobId: string): Promise<DataTable | n
 /** What the engine decided and ran, in the API log (grep "[data]"). */
 function trace(line: string): void {
   // eslint-disable-next-line no-console
-  console.log(`[data] ${line}`);
+  console.log(`[data] ${traceTag()}${line}`);
 }
 
 /** A question about one named report that asks for nothing counted or compared: search answers it. */

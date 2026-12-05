@@ -18,6 +18,7 @@
  * Nothing here knows a vendor, a test or a report type: names come from the
  * tenant's catalog at run time.
  */
+import { traceTag } from "../trace";
 import { chatComplete } from "../llm";
 import { config } from "../config";
 import { runSql } from "./runSql";
@@ -635,7 +636,7 @@ export function parsePick(reply: string): unknown[] {
 
 function trace(line: string): void {
   // eslint-disable-next-line no-console
-  console.log(`[data] ${line}`);
+  console.log(`[data] ${traceTag()}${line}`);
 }
 
 /** A result with nothing in it: no rows, or one row of zeros and blanks. */
