@@ -53,7 +53,8 @@ const ConfigSchema = z.object({
   // "answer": the engine words its own answer from the result tables.
   // "augment": the tables are handed to the search path's answer step, next
   // to the retrieved passages, so one answer can use both.
-  DATA_MODE: z.enum(["answer", "augment"]).default("answer"),
+  // Default "augment": the mode every evaluation runs and docs/INTEGRATION.md ships.
+  DATA_MODE: z.enum(["answer", "augment"]).default("augment"),
   // Ready-made reports (src/data/reports.ts): the model first picks one of a
   // fixed set of reports for the question; the model-written query is the
   // fallback when none fits. "false" = always the model-written query.
