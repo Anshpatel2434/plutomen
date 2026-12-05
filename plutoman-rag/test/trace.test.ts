@@ -18,6 +18,7 @@ test("a trace id follows its request through awaits, and only its own", async ()
 
 test("a header value is cleaned before it reaches a log line", () => {
   assert.equal(cleanTraceId("XD12"), "XD12");
+  assert.equal(cleanTraceId("XD12~p1"), "XD12~p1"); // paraphrase ids keep their cluster mark
   assert.equal(cleanTraceId("a b\n[c]"), "abc");
   assert.equal(cleanTraceId(""), null);
   assert.equal(cleanTraceId(undefined), null);

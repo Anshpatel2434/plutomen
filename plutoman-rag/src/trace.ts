@@ -21,6 +21,11 @@ export function traceTag(): string {
 
 /** The header value made safe for a log line, or null. */
 export function cleanTraceId(raw: unknown): string | null {
-  const id = typeof raw === "string" ? raw.replace(/[^\w.:-]/g, "").slice(0, 64) : "";
+  const id = typeof raw === "string" ? raw.replace(/[^\w.:~-]/g, "").slice(0, 64) : "";
   return id || null;
+}
+
+/** The id of the request being served, or null outside one. */
+export function currentTraceId(): string | null {
+  return store.getStore() ?? null;
 }
