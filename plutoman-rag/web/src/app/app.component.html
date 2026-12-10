@@ -147,10 +147,17 @@
         <input [(ngModel)]="filters.site" placeholder="e.g. Example Institute" />
         <label>Vendor</label>
         <input [(ngModel)]="filters.vendor" placeholder="e.g. VendorG India Limited" />
-        <label>Verdict</label>
-        <select [(ngModel)]="filters.verdict">
-          <option *ngFor="let v of verdictOptions" [value]="v">{{ v || 'Any' }}</option>
-        </select>
+        <label id="verdict-label">Verdict</label>
+        <div class="segmented" role="radiogroup" aria-labelledby="verdict-label">
+          <button
+            type="button"
+            role="radio"
+            *ngFor="let v of verdictOptions"
+            [attr.aria-checked]="(filters.verdict || '') === v"
+            [class.on]="(filters.verdict || '') === v"
+            (click)="filters.verdict = v"
+          >{{ verdictLabel(v) }}</button>
+        </div>
       </div>
 
       <div class="panel sources">

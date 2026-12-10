@@ -321,6 +321,11 @@ export class AppComponent implements OnInit {
     return typeof v === 'number' || (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v));
   }
 
+  /** Segment text for a verdict filter value ('' means no filter). */
+  verdictLabel(v: string): string {
+    return v === '' ? 'Any' : v === 'NOT OK' ? 'Not OK' : v;
+  }
+
   verdictClass(v: string | null): string {
     if (!v) return 'neutral';
     // CONDITIONAL ("retest pending", "subject to rectification") is neither a
