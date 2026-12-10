@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.env
+*.log
+
+# Local database snapshots (contain tenant data) — see ROLLBACK.md
+backups/
