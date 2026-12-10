@@ -7,17 +7,37 @@
         <div class="subtitle">Inspection Knowledge Assistant</div>
       </div>
     </div>
-    <div class="tenant">
+    <div class="tenant" *ngIf="tokenReady">
       <button class="newchat" (click)="newConversation()" title="Start a new conversation">+ New chat</button>
-      <label>Tenant</label>
-      <select [(ngModel)]="tenantId" (change)="onTenantChange()">
-        <option *ngFor="let t of tenants" [value]="t.id">{{ t.label }}</option>
-      </select>
-      <span class="usage" *ngIf="tokenReady">searches today: {{ searchesToday }}</span>
+      <label>Workspace</label>
+      <span class="workspace">{{ tenantId }}</span>
+      <span class="usage">searches today: {{ searchesToday }}</span>
+      <button class="newchat" (click)="signOut()">Sign out</button>
     </div>
   </header>
 
-  <main class="layout">
+  <main class="signin" *ngIf="!tokenReady">
+    <form class="signin-card" (ngSubmit)="signIn()">
+      <h1>Sign in</h1>
+      <p>Enter the access code for your workspace. Your administrator has it.</p>
+      <label for="access-code">Access code</label>
+      <input
+        id="access-code"
+        name="accessCode"
+        type="password"
+        autocomplete="off"
+        [(ngModel)]="accessCode"
+        [disabled]="signingIn"
+        autofocus
+      />
+      <div class="signin-error" *ngIf="signInError">{{ signInError }}</div>
+      <button class="go" type="submit" [disabled]="signingIn || !accessCode.trim()">
+        {{ signingIn ? 'Signing in' : 'Sign in' }}
+      </button>
+    </form>
+  </main>
+
+  <main class="layout" *ngIf="tokenReady">
     <!-- Left: conversation -->
     <section class="chat-col">
       <div class="thread">

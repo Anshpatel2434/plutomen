@@ -89,12 +89,20 @@ export interface UploadLimits {
 export class ApiService {
   constructor(private http: HttpClient) {}
 
-  /** Dev-only: mint a JWT for a tenant (backend must run with DEV_MODE=true). */
-  async devToken(tenantId: string, userId = 'demo-user'): Promise<string> {
-    const res = await firstValueFrom(
-      this.http.post<{ token: string }>(`${API_BASE}/dev/token`, { tenantId, userId })
+  /** Exchange an access code for a 12-hour token bound to that code's tenant. */
+  async login(code: string): Promise<{ token: string; tenantId: string }> {
+    return firstValueFrom(
+      this.http.post<{ token: string; tenantId: string }>(`${API_BASE}/demo/login`, { code })
     );
-    return res.token;
+  }
+
+  /** The tenant a token belongs to; fails with 401 once the token has expired. */
+  async me(token: string): Promise<{ tenantId: string }> {
+    return firstValueFrom(
+      this.http.get<{ tenantId: string }>(`${API_BASE}/demo/me`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+    );
   }
 
   async search(

@@ -3,10 +3,8 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ApiService, ResultTable, RetrievalHit, SearchFilters, UploadItem, UploadLimits } from './api.service';
 
-interface TenantOption {
-  id: string;
-  label: string;
-}
+/** sessionStorage key for the signed-in token (cleared when the tab closes). */
+const TOKEN_KEY = 'nexus.token';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
@@ -39,13 +37,15 @@ const TABLE_PREVIEW_ROWS = 8;
   styleUrl: './app.component.scss',
 })
 export class AppComponent implements OnInit {
-  tenants: TenantOption[] = [
-    { id: 'demo-tenant', label: 'Demo Tenant (has data)' },
-    { id: 'other-tenant', label: 'Other Tenant (isolation demo)' },
-  ];
-  tenantId = 'demo-tenant';
+  /** Workspace the signed-in access code belongs to (set by the server). */
+  tenantId = '';
   private token = '';
   tokenReady = false;
+
+  // --- sign-in ---
+  accessCode = '';
+  signingIn = false;
+  signInError: string | null = null;
 
   // --- conversation state ---
   conversationId: string | null = null;
@@ -72,27 +72,64 @@ export class AppComponent implements OnInit {
   constructor(private api: ApiService) {}
 
   async ngOnInit(): Promise<void> {
-    await this.refreshToken();
-  }
-
-  async refreshToken(): Promise<void> {
-    this.tokenReady = false;
-    this.error = null;
+    // Keep the session across reloads of this tab only (not across browsers).
+    const saved = sessionStorage.getItem(TOKEN_KEY);
+    if (!saved) return;
     try {
-      this.token = await this.api.devToken(this.tenantId);
-      this.tokenReady = true;
-      await Promise.all([this.refreshUsage(), this.refreshUploads()]);
+      const me = await this.api.me(saved);
+      await this.startSession(saved, me.tenantId);
     } catch {
-      this.error =
-        'Could not reach the API / mint a dev token. Is the backend running with DEV_MODE=true on :3000?';
+      sessionStorage.removeItem(TOKEN_KEY); // expired or from another installation
     }
   }
 
-  async onTenantChange(): Promise<void> {
-    // Switching tenant starts a fresh conversation (and proves isolation).
+  /** Exchange the access code for a token. Each code opens one workspace. */
+  async signIn(): Promise<void> {
+    const code = this.accessCode.trim();
+    if (!code || this.signingIn) return;
+    this.signingIn = true;
+    this.signInError = null;
+    try {
+      const res = await this.api.login(code);
+      this.accessCode = '';
+      await this.startSession(res.token, res.tenantId);
+    } catch (e: any) {
+      this.signInError =
+        e?.status === 401
+          ? 'That access code is not valid.'
+          : e?.status === 429
+            ? 'Too many attempts. Wait 15 minutes and try again.'
+            : 'Could not reach the server. Check that Project Nexus is running.';
+    } finally {
+      this.signingIn = false;
+    }
+  }
+
+  /** Leave the workspace: forget the token and everything shown for it. */
+  signOut(message: string | null = null): void {
+    sessionStorage.removeItem(TOKEN_KEY);
+    if (this.pollTimer) clearTimeout(this.pollTimer);
+    this.pollTimer = null;
+    this.token = '';
+    this.tenantId = '';
+    this.tokenReady = false;
     this.conversationId = null;
     this.messages = [];
-    await this.refreshToken();
+    this.uploads = [];
+    this.uploadErrors = [];
+    this.error = null;
+    this.signInError = message;
+  }
+
+  private async startSession(token: string, tenantId: string): Promise<void> {
+    sessionStorage.setItem(TOKEN_KEY, token);
+    this.token = token;
+    this.tenantId = tenantId;
+    this.tokenReady = true;
+    this.error = null;
+    this.conversationId = null;
+    this.messages = [];
+    await Promise.all([this.refreshUsage(), this.refreshUploads()]);
   }
 
   // --- your documents ----------------------------------------------------------
@@ -229,7 +266,10 @@ export class AppComponent implements OnInit {
       placeholder.results = res.results;
     } catch (e: any) {
       placeholder.pending = false;
-      if (e?.status === 429) {
+      if (e?.status === 401) {
+        this.signOut('Your session has ended. Sign in again.');
+        return;
+      } else if (e?.status === 429) {
         placeholder.content = '';
         this.error = 'Rate limited (429) — too many requests this minute. Try again shortly.';
       } else {

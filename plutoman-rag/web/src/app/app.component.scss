@@ -30,6 +30,23 @@
 .tenant select { background: #fff; color: var(--ink); border: none; border-radius: 6px; padding: 6px 10px; font-size: 13px; }
 .tenant .usage { opacity: .8; font-size: 12px; }
 .newchat { background: rgba(255,255,255,.15); color: #fff; border: 1px solid rgba(255,255,255,.3); border-radius: 6px; padding: 6px 12px; font-size: 12px; cursor: pointer; }
+.tenant .workspace { font-weight: 600; }
+
+/* --- sign-in --- */
+.signin { display: flex; justify-content: center; padding: 72px 20px; }
+.signin-card {
+  width: 100%; max-width: 380px; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 12px; padding: 28px; display: flex; flex-direction: column; gap: 10px;
+}
+.signin-card h1 { margin: 0; font-size: 20px; color: var(--ink); }
+.signin-card p { margin: 0 0 6px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.signin-card label { font-size: 13px; font-weight: 600; color: var(--ink); }
+.signin-card input {
+  border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 15px; color: var(--ink);
+}
+.signin-card input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+.signin-card .go { margin-top: 6px; padding: 10px 14px; }
+.signin-error { color: var(--fail); background: var(--fail-bg); border-radius: 8px; padding: 8px 12px; font-size: 13px; }
 
 .layout {
   display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px;
