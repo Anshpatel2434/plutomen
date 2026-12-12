@@ -263,7 +263,7 @@ export function planSystemPrompt(cat: DataCatalog, today: string): string {
     "",
     "RULES",
     "1. Each query is one SELECT (WITH is allowed) over the tables and views above only. No comments, no semicolons.",
-    "2. Match names loosely and case-insensitively: vendor ILIKE '%polycab%'. Only use names from the lists above.",
+    "2. Match names loosely and case-insensitively: vendor ILIKE '%vendora%'. Only use names from the lists above.",
     "3. When rows are items, select report_id, job_id, vendor, item, value, note, result, page so each row can be cited.",
     "   When rows are reports, select report_id, job_id, vendor and the columns asked about.",
     "4. Three different things, never mixed:",
