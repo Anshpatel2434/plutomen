@@ -26,6 +26,7 @@ import { chatComplete } from "../llm";
 import { config } from "../config";
 import { findProblems, dropUndefinedExplanations, unquotedSources } from "./verify";
 import { CheckTable, tableProblems, repairFromTables, addConflicts, addTotal } from "../data/answerChecks";
+import { applyFixes, enabledFixes, FIXES } from "../data/answerFixes";
 import { AggregateFact, renderFacts } from "./facts";
 
 // Re-exported for existing importers (conversation.ts, routes).
@@ -41,6 +42,8 @@ export interface GenerationResult {
    * whether a corrected answer replaced it. Absent when the check is off.
    */
   verification?: { problems: string[]; retried: boolean; remaining: string[] };
+  /** ANSWER_FIXES=shadow only: the answer with each fix applied (the answer itself is unchanged). */
+  answerFixes?: Record<string, string>;
 }
 
 /**
@@ -348,6 +351,14 @@ export async function generateAnswer(
   // Citations = the sources the answer actually cites; markers become labels.
   const { text, cited } = renderCitations(final, ordered);
   // Lists, counts and figures are made to agree with the computed tables.
-  const answer = plainWording(declineOverride(query, addTotal(query, addConflicts(repairFromTables(query, stripLeftoverMarkers(text), tables), computed?.tables ?? []), computed?.tables ?? [])));
-  return { answer, citations: citedSources(ordered, cited), verification };
+  const checked = plainWording(declineOverride(query, addTotal(query, addConflicts(repairFromTables(query, stripLeftoverMarkers(text), tables), computed?.tables ?? []), computed?.tables ?? [])));
+  // Last step, in code from the rows (ANSWER_FIXES). "shadow" keeps the answer
+  // as it was and returns each fixed version beside it, for a paired eval.
+  const rows = computed?.tables ?? [];
+  const answer = applyFixes(query, checked, rows, enabledFixes(config.ANSWER_FIXES));
+  const answerFixes =
+    config.ANSWER_FIXES.trim().toLowerCase() === "shadow"
+      ? Object.fromEntries([...FIXES, "all"].map((f) => [f, applyFixes(query, checked, rows, enabledFixes(f))]))
+      : undefined;
+  return { answer, citations: citedSources(ordered, cited), verification, answerFixes };
 }

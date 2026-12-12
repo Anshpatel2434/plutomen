@@ -359,6 +359,7 @@ router.post("/search", requireAuth, rateLimit, asyncRoute(async (req: Request, r
     // answer check found (eval change 9) — for transparency and testing.
     aggregation: facts.map((f) => ({ heading: f.heading, counts: f.counts, listed: f.items.length })),
     verification: generation.verification,
+    ...("answerFixes" in generation && generation.answerFixes ? { answerFixes: generation.answerFixes } : {}),
     ...computedFields(computed),
   };
 
@@ -627,6 +628,7 @@ async function chatTurn(
     appliedFilters: resolved.applied,
     aggregation: facts.map((f) => ({ heading: f.heading, counts: f.counts, listed: f.items.length })),
     verification: generation.verification,
+    ...("answerFixes" in generation && generation.answerFixes ? { answerFixes: generation.answerFixes } : {}),
     ...computedFields(computed),
   };
 }

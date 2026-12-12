@@ -64,6 +64,11 @@ const ConfigSchema = z.object({
     .enum(["true", "false", "1", "0"])
     .default("false")
     .transform((v) => v === "true" || v === "1"),
+  // Last-step answer fixes from the rows (src/data/answerFixes.ts): comma list of
+  // vendors, fields, unrecorded; "all" (v0.5.2 default); "off" = v0.5.1
+  // behaviour; "shadow" = off, but each fixed answer is returned beside it as
+  // answerFixes (eval only).
+  ANSWER_FIXES: z.string().default("all"),
   // Model that writes the query and words the result. Empty = GEN_MODEL.
   DATA_MODEL: z.string().default(""),
 
