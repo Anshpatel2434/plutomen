@@ -26,9 +26,19 @@ x-app-env: &app-env
   CACHE_ENABLED: ${CACHE_ENABLED:-true}
   KW_MIN_MATCH_SHARE: ${KW_MIN_MATCH_SHARE:-0.4}
   VERIFY_ANSWERS: ${VERIFY_ANSWERS:-true}
+  # Deadline for one model call. See LLM_TIMEOUT_MS in src/config.ts; raise it
+  # where the model does not fit in VRAM and runs at a few tokens a second.
+  LLM_TIMEOUT_MS: ${LLM_TIMEOUT_MS:-300000}
   # Test stack only: lets the demo UI mint tokens via POST /dev/token.
   # Never enable on anything reachable from outside.
+  # NOTE: this local stack defaults it ON, while .env.example documents
+  # DEV_MODE=false as "the default". Deploy from a .env, not from these
+  # defaults, or /dev/token stays reachable next to the access-code sign-in.
   DEV_MODE: ${DEV_MODE:-true}
+  # Sign-in for the demo UI: "tenant=code" entries separated by ";", each code
+  # at least 6 characters. Unset, POST /demo/login returns 404 and nobody can
+  # sign in. Codes are secrets: keep them in .env (never committed), not here.
+  DEMO_ACCESS_CODES: ${DEMO_ACCESS_CODES:-}
 
 services:
   postgres:
