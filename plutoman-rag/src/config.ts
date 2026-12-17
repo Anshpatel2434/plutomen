@@ -93,6 +93,13 @@ const ConfigSchema = z.object({
   // usually run warmer (Mistral recommends 0.7 with top_p 0.95 for Magistral).
   LLM_TEMPERATURE: z.coerce.number().min(0).max(2).default(0),
   LLM_TOP_P: z.coerce.number().gt(0).max(1).default(1),
+  // Deadline for ONE model call (not for a whole question, which makes several:
+  // the data engine plans, repairs and re-plans before the answer is written).
+  // Without it a wedged or thrashing model leaves the request hanging forever,
+  // holding its connection, with nothing for the UI to show. Raise it on slow
+  // hardware: a model that does not fit in VRAM runs at a few tokens a second,
+  // where one 2500-token call alone can take ten minutes.
+  LLM_TIMEOUT_MS: z.coerce.number().int().min(1000).default(300_000),
 
   // --- Keyword ranker (eval change 8) ------------------------------------
   // Share (0..1) of a question's rarity-weighted (IDF) words a chunk must

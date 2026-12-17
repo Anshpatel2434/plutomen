@@ -7,6 +7,7 @@
  */
 import axios from "axios";
 import { config } from "./config";
+import { callOptions } from "./llm";
 
 /** Provenance constants stamped onto every chunk row (see chunks.embed_*). */
 export const EMBED_MODEL = config.EMBED_MODEL;
@@ -42,10 +43,13 @@ export async function embed(texts: string[], kind: EmbedKind): Promise<number[][
     const slice = texts.slice(start, start + CONCURRENCY);
     const results = await Promise.all(
       slice.map(async (text) => {
-        const resp = await axios.post<OllamaEmbeddingResponse>(url, {
-          model: config.EMBED_MODEL,
-          prompt: prefix + text,
-        });
+        const resp = await axios.post<OllamaEmbeddingResponse>(
+          url,
+          { model: config.EMBED_MODEL, prompt: prefix + text },
+          // Bounded like every other model call: without a deadline a wedged
+          // Ollama would stall ingestion (and query embedding) indefinitely.
+          callOptions()
+        );
         return resp.data.embedding;
       })
     );

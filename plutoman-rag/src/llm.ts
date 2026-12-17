@@ -38,19 +38,68 @@ export interface ChatRequest {
  */
 export const NUM_CTX = 8192;
 
-/** Split a byte stream into lines, whatever the chunk boundaries. */
+/** Raised when a model call passes LLM_TIMEOUT_MS, so callers can tell a slow
+ *  model apart from a malformed request or a server that refused the call. */
+export class LlmTimeoutError extends Error {
+  constructor(ms: number) {
+    super(`the model did not answer within ${Math.round(ms / 1000)}s`);
+    this.name = "LlmTimeoutError";
+  }
+}
+
+/** axios options every model call shares: a deadline, so none can hang forever. */
+export function callOptions<T extends object>(extra?: T): T & { timeout: number } {
+  return { ...(extra ?? ({} as T)), timeout: config.LLM_TIMEOUT_MS };
+}
+
+/** Rewrites axios's own timeout/abort errors into LlmTimeoutError. */
+function asTimeout(err: unknown): never {
+  const code = (err as { code?: string } | null)?.code;
+  if (code === "ECONNABORTED" || code === "ETIMEDOUT" || code === "ERR_CANCELED") {
+    throw new LlmTimeoutError(config.LLM_TIMEOUT_MS);
+  }
+  throw err;
+}
+
+/**
+ * Split a byte stream into lines, whatever the chunk boundaries.
+ *
+ * axios's `timeout` only covers the wait for the response to START, so a stream
+ * that opens and then stalls would still hang forever. The idle timer below is
+ * the deadline for the stream itself: it is reset by every chunk, so a slow but
+ * living generation is never cut off, while a stalled one fails cleanly.
+ */
 async function eachLine(stream: Readable, onLine: (line: string) => void): Promise<void> {
   let buf = "";
+  let idle: NodeJS.Timeout | undefined;
+  let stalled = false;
+  const resetIdle = (): void => {
+    if (idle) clearTimeout(idle);
+    idle = setTimeout(() => {
+      stalled = true;
+      stream.destroy();
+    }, config.LLM_TIMEOUT_MS);
+  };
   stream.setEncoding("utf8");
-  for await (const chunk of stream) {
-    buf += chunk as string;
-    let nl: number;
-    while ((nl = buf.indexOf("\n")) >= 0) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (line) onLine(line);
+  resetIdle();
+  try {
+    for await (const chunk of stream) {
+      resetIdle();
+      buf += chunk as string;
+      let nl: number;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (line) onLine(line);
+      }
     }
+  } catch (err) {
+    if (stalled) throw new LlmTimeoutError(config.LLM_TIMEOUT_MS);
+    throw err;
+  } finally {
+    if (idle) clearTimeout(idle);
   }
+  if (stalled) throw new LlmTimeoutError(config.LLM_TIMEOUT_MS);
   if (buf.trim()) onLine(buf.trim());
 }
 
@@ -69,10 +118,14 @@ async function ollamaChat(req: ChatRequest): Promise<string> {
   };
   const url = `${config.OLLAMA_URL}/api/chat`;
   if (!req.onDelta) {
-    const resp = await axios.post<{ message: { content: string } }>(url, body);
+    const resp = await axios
+      .post<{ message: { content: string } }>(url, body, callOptions())
+      .catch(asTimeout);
     return resp.data.message.content.trim();
   }
-  const resp = await axios.post<Readable>(url, body, { responseType: "stream" });
+  const resp = await axios
+    .post<Readable>(url, body, callOptions({ responseType: "stream" as const }))
+    .catch(asTimeout);
   let text = "";
   await eachLine(resp.data, (line) => {
     const piece = (JSON.parse(line) as { message?: { content?: string } }).message?.content ?? "";
@@ -128,10 +181,14 @@ async function openaiChat(req: ChatRequest): Promise<string> {
   const url = `${(config.LLM_BASE_URL ?? "").replace(/\/+$/, "")}/chat/completions`;
   const headers = config.LLM_API_KEY ? { Authorization: `Bearer ${config.LLM_API_KEY}` } : undefined;
   if (!req.onDelta) {
-    const resp = await axios.post<{ choices: { message: { content: string | null } }[] }>(url, body, { headers });
+    const resp = await axios
+      .post<{ choices: { message: { content: string | null } }[] }>(url, body, callOptions({ headers }))
+      .catch(asTimeout);
     return (resp.data.choices[0]?.message.content ?? "").trim();
   }
-  const resp = await axios.post<Readable>(url, body, { headers, responseType: "stream" });
+  const resp = await axios
+    .post<Readable>(url, body, callOptions({ headers, responseType: "stream" as const }))
+    .catch(asTimeout);
   let text = "";
   await eachLine(resp.data, (line) => {
     if (!line.startsWith("data:")) return;

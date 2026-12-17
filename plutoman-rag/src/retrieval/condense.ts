@@ -15,7 +15,7 @@
  */
 import axios from "axios";
 import { config } from "../config";
-import { NUM_CTX, chatComplete } from "../llm";
+import { NUM_CTX, callOptions, chatComplete } from "../llm";
 import { HistoryTurn } from "../conversation";
 
 interface OllamaGenerateResponse {
@@ -77,7 +77,10 @@ export async function condenseQuery(
         // The same context size as every other call: a different one makes
         // Ollama reload the model (tens of seconds on every follow-up).
         options: { temperature: 0, num_ctx: NUM_CTX, num_predict: 160 },
-      }
+      },
+      // Bounded: the catch below already falls back to the user's own wording,
+      // so a slow model costs the rewrite, not the whole chat turn.
+      callOptions()
     );
 
     const rewritten = resp.data.response.trim();
